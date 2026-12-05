@@ -1226,6 +1226,27 @@ def test_successful_send_clears_fail_state():
     assert service._last_tx_ok_wall is not None
 
 
+def test_multicast_loop_preserves_backoff_after_many_socket_resets(monkeypatch):
+    service, _ = _service(socket_factory=FakeSocket)
+    waits = []
+
+    def stop_after_wait(timeout):
+        waits.append(timeout)
+        service._stop.set()
+
+    service._needs_socket_reset = True
+    service._consecutive_socket_resets = 1024
+    service._last_socket_reset_at = 100.0
+    monkeypatch.setattr("omlx.cluster.discovery.time.monotonic", lambda: 159.0)
+    monkeypatch.setattr(service._stop, "wait", stop_after_wait)
+
+    service._multicast_loop()
+
+    assert waits == [1.0]
+    assert service._needs_socket_reset is True
+    assert service._consecutive_socket_resets == 1024
+
+
 def test_multicast_loop_rebuilds_wedged_socket():
     socks = [FakeSocket(), FakeSocket()]
     service, clock = _service(socket_factory=lambda: socks.pop(0))
